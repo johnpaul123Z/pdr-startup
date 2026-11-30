@@ -26,6 +26,9 @@ export const SCHEDULES: { name: string; type: string; intervalSec: number }[] = 
   { name: "maintenance", type: "maintenance", intervalSec: 86400 },
 ];
 
+/** Days of SPC archive files re-checked by the daily maintenance catch-up. */
+export const CATCHUP_DAYS = 3;
+
 export async function ensureSchedules(db: Db) {
   for (const s of SCHEDULES) await upsertSchedule(db, s.name, s.type, s.intervalSec);
 }
@@ -68,13 +71,20 @@ export const handlers: Record<string, Handler> = {
     const days = Math.min(Number(job.payload.days ?? 30), 365);
     let total = 0;
     const base = Date.now();
-    for (let i = days; i >= 1; i--) {
-      await heartbeat(db, job.id);
-      const reports = await fetchSpcArchive(new Date(base - i * 86400_000));
-      if (reports.length) total += (await ingestReports(db, reports)).inserted;
+    try {
+      for (let i = days; i >= 1; i--) {
+        await heartbeat(db, job.id);
+        const reports = await fetchSpcArchive(new Date(base - i * 86400_000));
+        if (reports.length) total += (await ingestReports(db, reports)).inserted;
+      }
+    } catch (e) {
+      // Surface a failed backfill on Integrations / health (as a warning), then let the queue retry.
+      await recordProviderResult(db, "spc_archive", false, e instanceof Error ? e.message : String(e));
+      throw e;
     }
-    await recordProviderResult(db, "spc_archive", true, undefined, total);
-    log("info", "backfill complete", { days, inserted: total });
+    // The daily catch-up (small window) must not overwrite the full backfill's report count.
+    await recordProviderResult(db, "spc_archive", true, undefined, job.payload.catchup ? undefined : total);
+    log("info", "backfill complete", { days, inserted: total, catchup: Boolean(job.payload.catchup) });
   },
 
   async "zips.import"(db) {
@@ -161,6 +171,9 @@ export const handlers: Record<string, Handler> = {
     await db.query("DELETE FROM api_logs WHERE created_at < now() - interval '30 days'");
     await db.query("DELETE FROM jobs WHERE status IN ('succeeded') AND finished_at < now() - interval '14 days'");
     await db.query("DELETE FROM meta_oauth_states WHERE expires_at < now()");
+    // SPC sometimes edits/adds reports after the fact: re-import the last few daily archive files.
+    // Idempotent (reports dedupe on their key); one job per UTC day.
+    await enqueue(db, { type: "weather.backfill", payload: { days: CATCHUP_DAYS, catchup: true }, dedupeKey: `weather.backfill:catchup:${new Date().toISOString().slice(0, 10)}`, maxAttempts: 3 });
   },
 };
 

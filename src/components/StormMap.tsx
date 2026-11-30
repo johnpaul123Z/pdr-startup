@@ -10,7 +10,7 @@ interface Report {
   comments: string | null; polygon: string | null; distance_mi?: number; storm_event_id: string | null;
 }
 interface ShopInfo { name: string; lat: number | null; lon: number | null; serviceRadiusMi: number; maxDistanceMi: number }
-interface Fresh { provider: string; last_success_at: string | null; stale: boolean; last_error: string | null }
+interface Fresh { provider: string; kind?: "live" | "backfill"; last_success_at: string | null; stale: boolean; last_error: string | null }
 interface ZipRow { zip: string; city: string | null; state: string | null; hail_in: number; storm_date: string; distance_mi: number; population: number | null; housing_units: number | null; eligible: boolean; reason: string | null; boundary: string }
 
 const TILE = process.env.NEXT_PUBLIC_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";

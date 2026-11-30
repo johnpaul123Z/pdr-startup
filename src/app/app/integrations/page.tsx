@@ -38,7 +38,9 @@ export default async function Integrations({ searchParams }: { searchParams: SP 
   const missing = conn ? missingPermissions(conn) : [];
   const ts = conn ? tokenState(conn) : null;
   const webhookUrl = `${env.appUrl}/api/meta/webhook`;
-  const label: Record<string, string> = { spc: "NOAA SPC storm reports (confirmed hail)", nws: "NWS Severe Thunderstorm Warnings (radar-indicated)", spc_archive: "SPC historical archive" };
+  const label: Record<string, string> = { spc: "NOAA SPC storm reports (confirmed hail)", nws: "NWS Severe Thunderstorm Warnings (radar-indicated)", spc_archive: "Historical backfill (SPC archive)" };
+  const live = fresh.filter((f) => f.kind === "live");
+  const backfill = fresh.filter((f) => f.kind === "backfill");
 
   return (
     <>
@@ -50,12 +52,17 @@ export default async function Integrations({ searchParams }: { searchParams: SP 
         <div className="tablewrap"><table>
           <thead><tr><th>Provider</th><th>Status</th><th>Last successful fetch</th><th>Last error</th></tr></thead>
           <tbody>
-            {fresh.length === 0 && <tr><td colSpan={4}><Badge tone="bad">Not connected yet</Badge> No poll has completed. The background worker polls every 5 minutes (it may not be running — see Background jobs below).</td></tr>}
-            {fresh.map((f) => (
+            {live.length === 0 && <tr><td colSpan={4}><Badge tone="bad">Not connected yet</Badge> No poll has completed. The background worker polls every 5 minutes (it may not be running — see Background jobs below).</td></tr>}
+            {live.map((f) => (
               <tr key={f.provider}><td>{label[f.provider] ?? f.provider}</td>
-                <td>{f.stale && f.provider !== "spc_archive" ? <Badge tone="bad">Stale / failing</Badge> : <Badge tone="ok">Working</Badge>}</td>
+                <td>{f.stale ? <Badge tone="bad">Stale / failing</Badge> : <Badge tone="ok">Working</Badge>}</td>
                 <td>{when(f.last_success_at)} <span className="muted small">({ago(f.last_success_at)})</span></td>
                 <td className="small">{f.last_error ? <>{f.last_error} <span className="muted">({ago(f.last_error_at)}, {f.consecutive_failures} in a row)</span></> : <span className="muted">none</span>}</td></tr>))}
+            {backfill.map((f) => (
+              <tr key={f.provider}><td>{label[f.provider] ?? f.provider}</td>
+                <td>{f.warning ? <Badge tone="warn">{f.last_success_at ? "Last attempt failed" : "Never completed"}</Badge> : <Badge tone="ok">Complete</Badge>}</td>
+                <td>{f.last_success_at ? <>{when(f.last_success_at)} <span className="muted small">({ago(f.last_success_at)}{f.last_report_count != null ? `, ${f.last_report_count.toLocaleString()} report${f.last_report_count === 1 ? "" : "s"} imported` : ""})</span></> : <span className="muted">not completed yet</span>}</td>
+                <td className="small">{f.last_error ? <>{f.last_error} <span className="muted">({ago(f.last_error_at)}, {f.consecutive_failures} in a row)</span></> : <span className="muted">none · re-checked daily for late SPC edits (last 3 days)</span>}</td></tr>))}
           </tbody></table></div>
         <p className="small muted">{reports.toLocaleString()} hail report(s) stored · ZIP dataset: {zips.toLocaleString()} ZIPs ({zips >= 30000 ? "loaded" : "NOT loaded yet"}), Census population/housing for {withPop.toLocaleString()} {withPop === 0 && "(Census service unavailable so far; retried automatically — counts shown as “unavailable” until then)"}</p>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>

@@ -37,7 +37,8 @@ export default async function Overview({ searchParams }: { searchParams: SP }) {
   const notes = await db.query<{ title: string; body: string | null; link: string | null; created_at: string; read_at: string | null }>(
     "SELECT title, body, link, created_at, read_at FROM notifications WHERE shop_id=$1 ORDER BY created_at DESC LIMIT 8", [shop.id]);
 
-  const stale = fresh.length === 0 || fresh.some((f) => f.stale);
+  const live = fresh.filter((f) => f.kind === "live"); // the historical backfill is never "stale"
+  const stale = live.length === 0 || live.some((f) => f.stale);
   const setup: [boolean, string, string][] = [
     [Boolean(shop.logo_asset_id), "Upload your logo (used on ad creatives)", "/app/settings"],
     [Boolean(shop.phone && shop.website), "Add phone and website (shown on ads)", "/app/settings"],
@@ -50,7 +51,7 @@ export default async function Overview({ searchParams }: { searchParams: SP }) {
       <div className="pagehead"><div><h1>Overview</h1><div className="muted">{shop.name} · service radius {settings.service_radius_mi} mi · min hail {hail(settings.min_hail_in)}</div></div></div>
       <Flash sp={searchParams} />
       {zips < 30000 && <div className="notice info">US ZIP-code data is still loading in the background. Storm-to-ZIP matching starts once it finishes.</div>}
-      {stale && <div className="notice">Weather data may be stale — {fresh.length === 0 ? "no provider has completed a poll yet." : "a provider hasn't succeeded recently."} See <Link href="/app/integrations">Integrations</Link>. Hail reports are also seasonal: it's normal to see few or none in winter.</div>}
+      {stale && <div className="notice">Weather data may be stale — {live.length === 0 ? "no provider has completed a poll yet." : "a provider hasn't succeeded recently."} See <Link href="/app/integrations">Integrations</Link>. Hail reports are also seasonal: it's normal to see few or none in winter.</div>}
       {!settings.monitoring_enabled && <div className="notice">Automatic storm monitoring is turned off in your settings.</div>}
       {setup.some((s) => !s[0]) && (
         <div className="card"><h2>Finish setup</h2>
