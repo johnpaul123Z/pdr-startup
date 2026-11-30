@@ -1,0 +1,22 @@
+# Drives Stormroute's background jobs (weather polling, campaign publishing, Meta sync, budget monitor)
+# when the app is hosted somewhere without a long-running worker (e.g. Vercel). Not needed if you run
+# `npm run worker` or host the app on a long-running Node server (the in-process worker handles it).
+#
+# Requires repository secrets: STORMROUTE_URL (e.g. https://your-app.example.com) and CRON_SECRET
+# (the same value as the app's CRON_SECRET env var). Does nothing if they are missing.
+name: stormroute-tick
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call /api/cron/tick
+        env:
+          URL: ${{ secrets.STORMROUTE_URL }}
+          SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$SECRET" ]; then echo "STORMROUTE_URL / CRON_SECRET not set; skipping"; exit 0; fi
+          curl --fail --silent --show-error --max-time 120 -H "Authorization: Bearer $SECRET" "$URL/api/cron/tick"
