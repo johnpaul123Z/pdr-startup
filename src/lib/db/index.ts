@@ -41,7 +41,7 @@ async function createPg(url: string): Promise<Db> {
   const needsSsl = !/localhost|127\.0\.0\.1/.test(url) && !/sslmode=disable/.test(url);
   const pool = new Pool({
     connectionString: url,
-    max: Number(process.env.DB_POOL_MAX || 5),
+    max: Number(process.env.DB_POOL_MAX || (process.env.VERCEL ? 3 : 5)),
     ssl: needsSsl ? { rejectUnauthorized: false } : undefined,
   });
   return {

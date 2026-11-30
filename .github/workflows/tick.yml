@@ -19,4 +19,4 @@ jobs:
           SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$URL" ] || [ -z "$SECRET" ]; then echo "STORMROUTE_URL / CRON_SECRET not set; skipping"; exit 0; fi
-          curl --fail --silent --show-error --max-time 120 -H "Authorization: Bearer $SECRET" "$URL/api/cron/tick"
+          curl --fail --silent --show-error --max-time 310 -H "Authorization: Bearer $SECRET" "$URL/api/cron/tick"

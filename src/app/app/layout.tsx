@@ -4,6 +4,8 @@ import { requireSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
+// Server actions on /app/* (campaign publish, creative rendering, Meta calls) run under this limit on Vercel.
+export const maxDuration = 120;
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const s = await requireSession();
