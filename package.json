@@ -26,6 +26,7 @@
     "@turf/boolean-point-in-polygon": "^7.4.0",
     "@turf/circle": "^7.4.0",
     "@turf/helpers": "^7.4.0",
+    "@vercel/analytics": "^2.0.1",
     "fflate": "^0.8.3",
     "leaflet": "^1.9.4",
     "next": "^16.4.6",
