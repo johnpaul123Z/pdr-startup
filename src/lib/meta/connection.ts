@@ -136,6 +136,34 @@ export async function markNeedsReauth(q: Queryable, shopId: string, error: strin
   await q.query("UPDATE meta_connections SET status='needs_reauth', last_error=$2, last_checked_at=now() WHERE shop_id=$1", [shopId, error.slice(0, 500)]);
 }
 
+/** The one active ad account, when the shop doesn't have a real choice to make. */
+export function soleActiveAdAccount(accounts: MetaAdAccount[]): MetaAdAccount | null {
+  const active = accounts.filter((a) => a.account_status === 1);
+  return active.length === 1 ? active[0] : null;
+}
+
+/** The one Page this user can manage, when there isn't a real choice. */
+export function soleManageablePage(pages: MetaPage[]): MetaPage | null {
+  const usable = pages.filter((p) => p.access_token);
+  return usable.length === 1 ? usable[0] : null;
+}
+
+/**
+ * After Facebook login, fill in the ad account and Page when there is only one usable option.
+ * Several accounts or Pages are left for the shop to choose. Never widens access.
+ */
+export async function autoSelectConnection(db: Db, shopId: string): Promise<{ adAccount: boolean; page: boolean; warning?: string }> {
+  const t = await getTokens(db, shopId);
+  if (!t) return { adAccount: false, page: false };
+  const [accounts, pages] = await Promise.all([listAdAccounts(t.userToken), listPages(t.userToken)]);
+  const account = soleActiveAdAccount(accounts);
+  const page = soleManageablePage(pages);
+  let warning: string | undefined;
+  if (account) await selectAdAccount(db, shopId, account.id);
+  if (page) warning = (await selectPage(db, shopId, page.id)).warning;
+  return { adAccount: Boolean(account), page: Boolean(page), warning };
+}
+
 /** Select the ad account the shop will advertise from; verifies it belongs to the connected user and is active. */
 export async function selectAdAccount(q: Queryable, shopId: string, accountId: string): Promise<void> {
   const t = await getTokens(q, shopId);

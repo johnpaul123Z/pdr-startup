@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { campaignMetrics, totals } from "@/lib/analytics";
 import type { Db } from "@/lib/db";
 import { claimJob } from "@/lib/jobs/queue";
-import { buildLoginUrl, consumeOAuthState, createOAuthState, exchangeCodeForToken, getConnection, missingPermissions, saveConnection, selectAdAccount, selectPage, tokenState } from "@/lib/meta/connection";
+import { buildLoginUrl, consumeOAuthState, createOAuthState, exchangeCodeForToken, getConnection, missingPermissions, saveConnection, selectAdAccount, selectPage, soleActiveAdAccount, soleManageablePage, tokenState } from "@/lib/meta/connection";
 import { MetaApiError } from "@/lib/meta/client";
 import { mapMetaStatus, pauseCampaign, publishCampaign, resumeCampaign, verifyCampaign } from "@/lib/meta/publish";
 import { fetchAndIngestLead, ingestMetaLead, leadCountFromActions, monitorBudget, parseLeadFields, syncInsights } from "@/lib/meta/sync";
@@ -127,6 +127,16 @@ describe("Meta OAuth", () => {
     expect(r.webhook).toBe(true);
     const c = await getConnection(db, shopId);
     expect(c).toMatchObject({ ad_account_id: "act_111", page_id: "page_222", ig_user_id: "ig_333" });
+  });
+  it("auto-picks only when there is a single usable ad account or Page", () => {
+    const account = (id: string, status: number) => ({ id, account_id: id, name: id, currency: "USD", account_status: status });
+    const page = (id: string, token?: string) => ({ id, name: id, access_token: token });
+    expect(soleActiveAdAccount([account("act_1", 1)])?.id).toBe("act_1");
+    expect(soleActiveAdAccount([account("act_1", 1), account("act_2", 1)])).toBeNull();
+    expect(soleActiveAdAccount([account("act_1", 2), account("act_2", 1)])?.id).toBe("act_2");
+    expect(soleManageablePage([page("p1", "tok")])?.id).toBe("p1");
+    expect(soleManageablePage([page("p1", "tok"), page("p2", "tok")])).toBeNull();
+    expect(soleManageablePage([page("p1")])).toBeNull();
   });
   it("token states", () => {
     expect(tokenState({ status: "connected", token_expires_at: new Date(Date.now() - 1000) })).toBe("expired");

@@ -396,4 +396,36 @@ CREATE TABLE webhook_events (
 );
 `,
   },
+  {
+    id: "004_billing",
+    sql: `
+ALTER TABLE shops ADD COLUMN stripe_customer_id text;
+ALTER TABLE shops ADD COLUMN stripe_subscription_id text;
+ALTER TABLE shops ADD COLUMN subscription_status text NOT NULL DEFAULT 'none';
+ALTER TABLE shops ADD COLUMN subscription_current_period_end timestamptz;
+CREATE UNIQUE INDEX shops_stripe_customer_idx ON shops (stripe_customer_id) WHERE stripe_customer_id IS NOT NULL;
+
+CREATE TABLE stripe_events (
+  id text PRIMARY KEY,
+  type text NOT NULL,
+  processed_at timestamptz NOT NULL DEFAULT now()
+);
+`,
+  },
+  {
+    id: "005_payments",
+    sql: `
+CREATE TABLE payments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  shop_id uuid NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+  stripe_invoice_id text UNIQUE,
+  stripe_checkout_session_id text UNIQUE,
+  amount_cents integer NOT NULL,
+  currency text NOT NULL DEFAULT 'usd',
+  status text NOT NULL DEFAULT 'paid',
+  paid_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX payments_shop_idx ON payments (shop_id, paid_at DESC);
+`,
+  },
 ];

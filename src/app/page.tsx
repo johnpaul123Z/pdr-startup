@@ -16,6 +16,7 @@ export default async function Home() {
           Stormroute watches NOAA/NWS hail reports across the United States, finds the ZIP codes in the hail path inside your
           service area, and runs Facebook and Instagram lead ads there — within the budget you authorize.
         </p>
+        <p><strong style={{ color: "#fff" }}>$20/month</strong> right now — 80% off the $100 monthly price.</p>
         <div className="steps">
           {["Detect hail", "Map impact", "Find ZIP codes", "Match your shop", "Generate ads", "Launch on Meta", "Collect leads"].map((s, i) => (
             <div key={s}>{i + 1}. {s}</div>

@@ -49,6 +49,10 @@ export interface Shop {
   website: string | null;
   privacy_url: string | null;
   logo_asset_id: string | null;
+  stripe_customer_id: string | null;
+  stripe_subscription_id: string | null;
+  subscription_status: string;
+  subscription_current_period_end: string | null;
 }
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "shop";

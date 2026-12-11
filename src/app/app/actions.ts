@@ -10,7 +10,7 @@ import { getDb } from "@/lib/db";
 import { geocode } from "@/lib/geocode";
 import { enqueue } from "@/lib/jobs/queue";
 import { audit } from "@/lib/log";
-import { disconnect, getConnection, missingPermissions, selectAdAccount, selectPage, tokenState } from "@/lib/meta/connection";
+import { autoSelectConnection, disconnect, getConnection, missingPermissions, refreshConnectionStatus, selectAdAccount, selectPage, tokenState } from "@/lib/meta/connection";
 import { pauseCampaign, resumeCampaign } from "@/lib/meta/publish";
 import { saveSettings, setZipOverride, getSettings } from "@/lib/shops";
 import { rateLimit } from "@/lib/ratelimit";
@@ -269,6 +269,46 @@ export async function retryPublishAction(form: FormData) {
 
 // ------------------------------------------------------------ Meta connection
 
+export async function finishMetaSetupAction(form: FormData) {
+  const { shop, userId } = await requireSession();
+  const ad = str(form, "ad_account");
+  const page = str(form, "page");
+  if (!ad && !page) go("/app/integrations", "err", "Choose an ad account and a Facebook Page.");
+  const db = await getDb();
+  let warning: string | undefined;
+  try {
+    if (ad) await selectAdAccount(db, shop.id, ad);
+    if (page) warning = (await selectPage(db, shop.id, page)).warning;
+  } catch (e) {
+    go("/app/integrations", "err", e instanceof Error ? e.message : String(e));
+  }
+  await audit({ shopId: shop.id, userId, action: "meta.setup_saved", detail: { ad: ad || null, page: page || null } });
+  const conn = await getConnection(db, shop.id);
+  const ig = conn?.ig_username ? ` Instagram @${conn.ig_username} is included.` : conn?.page_id ? " Instagram isn't linked to that Page yet, so Instagram ads stay off until you link it in Facebook and click Check again." : "";
+  go("/app/integrations", "ok", "Saved." + ig + (warning ? ` ${warning}` : ""));
+}
+
+export async function refreshMetaAction() {
+  const { shop, userId } = await requireSession();
+  const db = await getDb();
+  let conn;
+  try {
+    await refreshConnectionStatus(db, shop.id);
+    conn = await getConnection(db, shop.id);
+  } catch (e) {
+    go("/app/integrations", "err", e instanceof Error ? e.message : String(e));
+  }
+  if (!conn || conn.status !== "connected") go("/app/integrations", "err", "Facebook needs to be connected again.");
+  try {
+    if (!conn.ad_account_id || !conn.page_id) await autoSelectConnection(db, shop.id);
+    else await selectPage(db, shop.id, conn.page_id);
+  } catch (e) {
+    go("/app/integrations", "err", e instanceof Error ? e.message : String(e));
+  }
+  await audit({ shopId: shop.id, userId, action: "meta.refreshed" });
+  go("/app/integrations", "ok", "Checked Facebook again.");
+}
+
 export async function selectAdAccountAction(form: FormData) {
   const { shop, userId } = await requireSession();
   try { await selectAdAccount(await getDb(), shop.id, str(form, "ad_account")); } catch (e) { go("/app/integrations", "err", e instanceof Error ? e.message : String(e)); }
@@ -291,7 +331,7 @@ export async function disconnectMetaAction() {
   if (live.length) go("/app/integrations", "err", "Pause or cancel your live campaigns before disconnecting Meta (Stormroute needs access to pause them).");
   await disconnect(db, shop.id);
   await audit({ shopId: shop.id, userId, action: "meta.disconnected" });
-  go("/app/integrations", "ok", "Meta disconnected and tokens deleted.");
+  go("/app/integrations", "ok", "Facebook and Instagram disconnected.");
 }
 
 // ------------------------------------------------------------ leads

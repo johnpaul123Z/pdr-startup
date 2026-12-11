@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const config: NextConfig = {
   // Native / WASM packages must stay external to the bundler.
-  serverExternalPackages: ["@electric-sql/pglite", "pg", "@resvg/resvg-js", "satori"],
+  serverExternalPackages: ["@electric-sql/pglite", "pg", "@resvg/resvg-js", "satori", "stripe"],
   // Ad-creative rendering reads the Inter font files at runtime; make sure serverless bundles include them.
   outputFileTracingIncludes: { "/**": ["./assets/fonts/**"] },
   poweredByHeader: false,

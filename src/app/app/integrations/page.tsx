@@ -1,4 +1,4 @@
-import { backfillAction, disconnectMetaAction, pollNowAction, selectAdAccountAction, selectPageAction } from "../actions";
+import { backfillAction, disconnectMetaAction, finishMetaSetupAction, pollNowAction, refreshMetaAction } from "../actions";
 import { Badge, Flash, type SP } from "@/components/ui";
 import { requireSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -37,6 +37,18 @@ export default async function Integrations({ searchParams }: { searchParams: SP 
   }
   const missing = conn ? missingPermissions(conn) : [];
   const ts = conn ? tokenState(conn) : null;
+  const permLabel: Record<string, string> = {
+    ads_management: "create ads",
+    ads_read: "see ad results",
+    pages_show_list: "see your Pages",
+    pages_read_engagement: "read your Page",
+    leads_retrieval: "collect leads",
+    pages_manage_ads: "advertise from your Page",
+  };
+  const facebookReady = conn?.status === "connected" && ts !== "expired" && ts !== "needs_reauth";
+  const adsReady = Boolean(conn?.ad_account_id);
+  const pageReady = Boolean(conn?.page_id);
+  const setupDone = facebookReady && adsReady && pageReady && missing.length === 0;
   const webhookUrl = `${env.appUrl}/api/meta/webhook`;
   const label: Record<string, string> = { spc: "NOAA SPC storm reports (confirmed hail)", nws: "NWS Severe Thunderstorm Warnings (radar-indicated)", spc_archive: "Historical backfill (SPC archive)" };
   const live = fresh.filter((f) => f.kind === "live");
@@ -44,8 +56,117 @@ export default async function Integrations({ searchParams }: { searchParams: SP 
 
   return (
     <>
-      <div className="pagehead"><div><h1>Integrations</h1><div className="muted">What is actually connected and working right now.</div></div></div>
+      <div className="pagehead"><div><h1>Integrations</h1><div className="muted">Connect Facebook and Instagram, then Stormroute can publish ads for this shop.</div></div></div>
       <Flash sp={searchParams} />
+
+      <div className="card">
+        <h2>Facebook and Instagram</h2>
+        {!env.metaConfigured && (
+          <div className="notice bad">Facebook login is not turned on for this server yet, so shops cannot connect. Campaigns can still be drafted.</div>
+        )}
+        {!conn || !facebookReady ? (
+          <>
+            <p>Sign in with the Facebook account that manages your shop&apos;s Page and ad account. If that Page has a professional Instagram account linked to it, Instagram is included automatically.</p>
+            <ol className="steps-plain">
+              <li>Continue with Facebook and accept the permissions. Stormroute never sees your password.</li>
+              <li>If you have one ad account and one Page, they are selected for you. Otherwise you pick them on the next screen.</li>
+              <li>Instagram ads turn on only when that Page is linked to an Instagram professional account.</li>
+            </ol>
+            {conn && conn.status !== "connected" && <div className="notice">Facebook needs to be connected again{conn.last_error ? `: ${conn.last_error}` : "."}</div>}
+            {ts === "expired" && <div className="notice">The Facebook login expired. Connect again to keep publishing ads.</div>}
+            {env.metaConfigured && <a className="btn primary" href="/api/meta/connect">{conn ? "Reconnect Facebook" : "Continue with Facebook"}</a>}
+          </>
+        ) : (
+          <>
+            {setupDone ? (
+              <div className="notice ok">
+                Ready. Ads run from <strong>{conn.ad_account_name}</strong> on the <strong>{conn.page_name}</strong> Page
+                {conn.ig_username ? <> and Instagram <strong>@{conn.ig_username}</strong></> : null}.
+              </div>
+            ) : (
+              <div className="notice">Facebook is connected as {conn.meta_user_name ?? "your account"}. Finish the choices below.</div>
+            )}
+            {missing.length > 0 && (
+              <div className="notice bad">
+                Facebook did not allow Stormroute to {missing.map((p) => permLabel[p] ?? p).join(", ")}.
+                Reconnect and accept every permission.
+              </div>
+            )}
+            {ts === "expiring" && <div className="notice">This Facebook login expires {when(conn.token_expires_at)}. Reconnect before then so ads are not interrupted.</div>}
+            {!conn.ig_user_id && pageReady && (
+              <div className="notice">
+                Instagram ads are off. Link a professional Instagram account to <strong>{conn.page_name}</strong> in Facebook, then click Check again.
+              </div>
+            )}
+            {listError && <div className="notice bad">Couldn&apos;t load your Facebook accounts: {listError}</div>}
+            {conn.last_error && <div className="notice bad">{conn.last_error}</div>}
+
+            {(!adsReady || !pageReady) && (
+              <form action={finishMetaSetupAction} style={{ marginTop: 12 }}>
+                <div className="grid g2">
+                  {!adsReady && (
+                    <div>
+                      <label htmlFor="ad_account">Which ad account should pay for ads?</label>
+                      <select id="ad_account" name="ad_account" defaultValue="" required>
+                        <option value="" disabled>Choose an ad account</option>
+                        {accounts.map((a) => <option key={a.id} value={a.id} disabled={a.account_status !== 1}>{a.name}{a.account_status !== 1 ? " — not active in Facebook" : ""}</option>)}
+                      </select>
+                      {accounts.length === 0 && <p className="small muted">No ad account showed up. Create one in Facebook Ads Manager, add a payment method, then click Check again.</p>}
+                    </div>
+                  )}
+                  {!pageReady && (
+                    <div>
+                      <label htmlFor="page">Which Facebook Page should the ads come from?</label>
+                      <select id="page" name="page" defaultValue="" required>
+                        <option value="" disabled>Choose a Page</option>
+                        {pages.map((p) => <option key={p.id} value={p.id}>{p.name}{p.instagram_business_account ? ` and @${p.instagram_business_account.username ?? "instagram"}` : " — no Instagram linked"}</option>)}
+                      </select>
+                      {pages.length === 0 && <p className="small muted">No Page showed up. You need a Facebook Page that this login is allowed to manage.</p>}
+                    </div>
+                  )}
+                </div>
+                <div style={{ marginTop: 12 }}><button className="primary" type="submit">Save and continue</button></div>
+              </form>
+            )}
+
+            <details style={{ marginTop: 14 }}>
+              <summary>{setupDone ? "Change ad account or Page" : "Connection details"}</summary>
+              <dl className="kv" style={{ marginTop: 12 }}>
+                <dt>Facebook login</dt><dd>{conn.meta_user_name ?? "Connected"}{conn.token_expires_at && ts === "ok" ? <span className="muted small"> until {when(conn.token_expires_at)}</span> : null}</dd>
+                <dt>Ad account</dt><dd>{conn.ad_account_id ? <>{conn.ad_account_name}</> : "Not chosen yet"}</dd>
+                <dt>Page</dt><dd>{conn.page_id ? conn.page_name : "Not chosen yet"}</dd>
+                <dt>Instagram</dt><dd>{conn.ig_username ? `@${conn.ig_username}` : "Not linked"}</dd>
+                <dt>New leads</dt><dd>{conn.webhook_subscribed ? "Facebook sends them as they come in" : "Checked automatically every 15 minutes"}</dd>
+              </dl>
+              {setupDone && (
+                <form action={finishMetaSetupAction} style={{ marginTop: 12 }}>
+                  <div className="grid g2">
+                    <div>
+                      <label htmlFor="ad_account_change">Ad account</label>
+                      <select id="ad_account_change" name="ad_account" defaultValue={conn.ad_account_id ?? ""}>
+                        {accounts.map((a) => <option key={a.id} value={a.id} disabled={a.account_status !== 1}>{a.name}{a.account_status !== 1 ? " — not active" : ""}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="page_change">Facebook Page</label>
+                      <select id="page_change" name="page" defaultValue={conn.page_id ?? ""}>
+                        {pages.map((p) => <option key={p.id} value={p.id}>{p.name}{p.instagram_business_account ? ` and @${p.instagram_business_account.username ?? "instagram"}` : ""}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <div style={{ marginTop: 12 }}><button className="primary" type="submit">Use these</button></div>
+                </form>
+              )}
+            </details>
+
+            <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+              <form action={refreshMetaAction}><button type="submit">Check again</button></form>
+              {env.metaConfigured && <a className="btn" href="/api/meta/connect">Reconnect Facebook</a>}
+              <form action={disconnectMetaAction}><button className="danger" type="submit">Disconnect</button></form>
+            </div>
+          </>
+        )}
+      </div>
 
       <div className="card">
         <h2>Weather data</h2>
@@ -69,41 +190,6 @@ export default async function Integrations({ searchParams }: { searchParams: SP 
           <form action={pollNowAction}><button>Poll weather now</button></form>
           <form action={backfillAction} className="filters" style={{ margin: 0 }}><div><select name="days" defaultValue="30">{[7, 30, 90, 180, 365].map((d) => <option key={d} value={d}>{d} days</option>)}</select></div><button>Import SPC history</button></form>
         </div>
-      </div>
-
-      <div className="card">
-        <h2>Facebook & Instagram (Meta)</h2>
-        {!env.metaConfigured && (
-          <div className="notice bad"><strong>Server is missing Meta app credentials.</strong> Set <code>META_APP_ID</code> and <code>META_APP_SECRET</code> (see setup guide below). Until then, campaigns can be drafted and approved but <strong>cannot be published</strong>.</div>
-        )}
-        {!conn ? (
-          <p>Status: <Badge tone="bad">Disconnected</Badge> {env.metaConfigured && <> <a className="btn primary" href="/api/meta/connect">Connect Facebook</a></>}</p>
-        ) : (
-          <>
-            <dl className="kv">
-              <dt>Connection</dt><dd>{conn.status === "connected" ? <Badge tone="ok">Connected</Badge> : <Badge tone="bad">Needs reconnect</Badge>} as {conn.meta_user_name ?? "Facebook user"} · checked {ago(conn.last_checked_at)}</dd>
-              <dt>Token</dt><dd>{ts === "ok" ? <Badge tone="ok">Valid</Badge> : ts === "expiring" ? <Badge tone="warn">Expires soon ({when(conn.token_expires_at)})</Badge> : <Badge tone="bad">{ts === "expired" ? "Expired" : "Needs reconnect"}</Badge>}{conn.token_expires_at && ts === "ok" && <span className="muted small"> until {when(conn.token_expires_at)}</span>}</dd>
-              <dt>Permissions</dt><dd>{missing.length === 0 ? <Badge tone="ok">All required granted</Badge> : <><Badge tone="bad">Missing</Badge> {missing.join(", ")}</>}{conn.declined_permissions.length > 0 && <div className="small muted">Declined: {conn.declined_permissions.join(", ")}</div>}</dd>
-              <dt>Ad account</dt><dd>{conn.ad_account_id ? <>{conn.ad_account_name} <span className="muted small">({conn.ad_account_id}, {conn.ad_account_currency})</span></> : <Badge tone="warn">Not selected</Badge>}</dd>
-              <dt>Facebook Page</dt><dd>{conn.page_id ? <>{conn.page_name} <span className="muted small">({conn.page_id})</span> {conn.webhook_subscribed ? <Badge tone="ok">lead webhook on</Badge> : <Badge tone="warn">webhook not subscribed (leads sync every 15 min)</Badge>}</> : <Badge tone="warn">Not selected</Badge>}</dd>
-              <dt>Instagram</dt><dd>{conn.ig_user_id ? <>@{conn.ig_username ?? conn.ig_user_id}</> : conn.page_id ? <Badge tone="warn">No Instagram professional account linked to this Page — Instagram placements can&apos;t publish</Badge> : <span className="muted">Select a Page first</span>}</dd>
-            </dl>
-            {conn.last_error && <div className="notice bad" style={{ marginTop: 12 }}>{conn.last_error}</div>}
-            {listError && <div className="notice bad" style={{ marginTop: 12 }}>Couldn&apos;t load accounts from Meta: {listError}</div>}
-            <div className="grid g2" style={{ marginTop: 12 }}>
-              <form action={selectAdAccountAction}><label>Ad account</label>
-                <select name="ad_account" defaultValue={conn.ad_account_id ?? ""} required><option value="" disabled>Choose…</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.account_id}){a.account_status !== 1 ? " — not active" : ""}</option>)}</select>
-                <div style={{ marginTop: 8 }}><button className="primary">Use this ad account</button></div></form>
-              <form action={selectPageAction}><label>Facebook Page (and linked Instagram)</label>
-                <select name="page" defaultValue={conn.page_id ?? ""} required><option value="" disabled>Choose…</option>{pages.map((p) => <option key={p.id} value={p.id}>{p.name}{p.instagram_business_account ? ` + @${p.instagram_business_account.username ?? "instagram"}` : ""}</option>)}</select>
-                <div style={{ marginTop: 8 }}><button className="primary">Use this Page</button></div></form>
-            </div>
-            <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
-              {env.metaConfigured && <a className="btn" href="/api/meta/connect">Reconnect / change permissions</a>}
-              <form action={disconnectMetaAction}><button className="danger">Disconnect Meta</button></form>
-            </div>
-          </>
-        )}
       </div>
 
       <div className="card">

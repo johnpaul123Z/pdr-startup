@@ -32,6 +32,15 @@ export const env = {
   get metaConfigured() {
     return Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET);
   },
+  get stripeSecretKey() {
+    return process.env.STRIPE_SECRET_KEY || "";
+  },
+  get stripeWebhookSecret() {
+    return process.env.STRIPE_WEBHOOK_SECRET || "";
+  },
+  get stripeConfigured() {
+    return Boolean(process.env.STRIPE_SECRET_KEY);
+  },
   get resendKey() {
     return process.env.RESEND_API_KEY || "";
   },

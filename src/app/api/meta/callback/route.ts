@@ -4,7 +4,7 @@ import { getDb } from "@/lib/db";
 import { env } from "@/lib/env";
 import { audit } from "@/lib/log";
 import { MetaApiError } from "@/lib/meta/client";
-import { consumeOAuthState, exchangeCodeForToken, saveConnection } from "@/lib/meta/connection";
+import { autoSelectConnection, consumeOAuthState, exchangeCodeForToken, saveConnection } from "@/lib/meta/connection";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +26,16 @@ export async function GET(req: Request) {
     const { token, expiresAt } = await exchangeCodeForToken(code);
     const perms = await saveConnection(db, session.shop.id, token, expiresAt);
     await audit({ shopId: session.shop.id, userId: session.userId, action: "meta.connected", detail: { granted: perms.granted, declined: perms.declined } });
-    return back("ok=" + encodeURIComponent("Facebook connected. Now choose your ad account and Page."));
+    let note = "Facebook is connected. Choose the ad account and Page to advertise from.";
+    try {
+      const picked = await autoSelectConnection(db, session.shop.id);
+      if (picked.adAccount && picked.page) note = "Facebook is connected. Your only ad account and Page were selected for you.";
+      else if (picked.adAccount || picked.page) note = "Facebook is connected. One choice is left below.";
+      if (picked.warning) note += ` ${picked.warning}`;
+    } catch {
+      /* Listing accounts failed; the shop can still pick them on the integrations page. */
+    }
+    return back("ok=" + encodeURIComponent(note));
   } catch (e) {
     const msg = e instanceof MetaApiError ? e.display : e instanceof Error ? e.message : "Unknown error";
     return back("err=" + encodeURIComponent(`Could not complete Meta login: ${msg}`));
